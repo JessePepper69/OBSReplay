@@ -123,6 +123,7 @@ Hardware coverage and test evidence live in [validation](validation.md).
 | **Copy** the exported file | Done | Puts the file on the clipboard from the result row. |
 | Frame-exact cuts | Done | |
 | Named exports in `Edited Exports` | Done | Never overwrites a file. |
+| Merge audio into one track | Done | Checkbox in the export dialog for video exports, remembered between clips. The file carries one track: the mix of the ticked tracks at their volumes. |
 | Delete original after exporting | Done | Opt-in checkbox in the export dialog, unticked each time. Once the original is deleted, the editor closes and the main window plays the export on **Clips**, **Edited exports**. |
 | FFmpeg detection and **Locate ffmpeg.exe** | Done | |
 | Warn on quit with unexported cuts or a running export | Done | |

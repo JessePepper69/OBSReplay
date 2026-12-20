@@ -19,7 +19,7 @@
     thumbs: [], thumbsRequested: false, motion: true,
     timecode: "duration", scale: 1, master: 0.5, masterMuted: false, tracks: [], tracksFromProbe: false, savedTrackLevels: {},
     stems: [], prefsLoaded: false, previewLevel: "full", originalUrl: "", previewUrls: {},
-    exportFormat: "mp4", framing: "fill", crop: 0.5, gifSize: "medium", gifCompression: 0, frameTime: 0
+    exportFormat: "mp4", framing: "fill", crop: 0.5, gifSize: "medium", gifCompression: 0, frameTime: 0, mergeAudio: false
   };
   // What each export makes. "mp4" is Export video; the others come from the menu on its right. Mirrors native export_formats.
   const EXPORT_FORMATS = {
@@ -895,19 +895,25 @@
   // The audio the export carries, mirroring native start_export. Every listed track ticked at full volume keeps
   // the recorded tracks (tracks: null). Anything else exports the ticked tracks at their set volumes, led by a
   // mix of them when there are two or more. A track turned all the way down is left out like an unticked one.
+  // With "Merge audio into one track" on, a video carries only the mix of the ticked tracks (merge: true).
+  const canMerge = () => state.tracks.length >= 2;
   function exportAudio() {
     const recorded = Number(state.native?.probe?.audio_tracks) || 0;
     const heard = state.tracks.filter(track => track.include && exportLevel(track) > 0);
+    const volumes = () => Object.fromEntries(heard.map(track => [track.index, exportLevel(track)]));
+    if (state.mergeAudio && canMerge()) return { tracks: heard.map(track => track.index), volumes: volumes(), streams: heard.length ? 1 : 0, heard, merge: true };
     const asRecorded = !state.tracks.length || (heard.length === state.tracks.length && heard.every(track => exportLevel(track) === 1));
     if (asRecorded) return { tracks: null, volumes: null, streams: recorded, heard };
-    return { tracks: heard.map(track => track.index), volumes: Object.fromEntries(heard.map(track => [track.index, exportLevel(track)])), streams: heard.length + (heard.length >= 2 ? 1 : 0), heard };
+    return { tracks: heard.map(track => track.index), volumes: volumes(), streams: heard.length + (heard.length >= 2 ? 1 : 0), heard };
   }
   // "Desktop 100%, Microphone 10%": what the export will sound like, for the export dialog.
   function audioSummary() {
     if (!state.tracks.length) return "";
     const plan = exportAudio();
     if (!plan.tracks) return "";
-    return plan.heard.length ? `Sound: ${plan.heard.map(track => `${track.name} ${Math.round(exportLevel(track) * 100)}%`).join(", ")}` : "Sound: none";
+    if (!plan.heard.length) return "Sound: none";
+    const sound = `Sound: ${plan.heard.map(track => `${track.name} ${Math.round(exportLevel(track) * 100)}%`).join(", ")}`;
+    return plan.merge && plan.heard.length >= 2 ? `${sound}, merged into one track` : sound;
   }
 
   // The other exports, for the menu beside Export video. One that can't run now is listed with the reason.
@@ -976,6 +982,8 @@
     $("export-confirm").textContent = kind.confirm;
     $("export-delete").checked = false;
     $("export-delete-row").hidden = !kind.video;
+    $("export-merge").checked = state.mergeAudio;
+    $("export-merge-row").hidden = !kind.video || !canMerge();
     $("export-name").placeholder = `${original} (${kind.label})`;
     $("export-dialog").showModal();
     if (format === "vertical") renderFraming();
@@ -985,7 +993,7 @@
     if (!state.mediaReady || state.exportStatus === "running") return;
     const format = state.exportFormat, kind = EXPORT_FORMATS[format] || EXPORT_FORMATS.mp4;
     const segments = keptSegments(), audio = exportAudio();
-    const request = { format, segments, quality: state.quality, size_limit: kind.video ? state.sizeLimit : 0, tracks: audio.tracks, volumes: audio.volumes, name, delete_original: kind.video && deleteOriginal };
+    const request = { format, segments, quality: state.quality, size_limit: kind.video ? state.sizeLimit : 0, tracks: audio.tracks, volumes: audio.volumes, merge_audio: kind.video && Boolean(audio.merge), name, delete_original: kind.video && deleteOriginal };
     if (format === "vertical") Object.assign(request, { framing: state.framing, crop: state.crop });
     if (format === "gif") Object.assign(request, { gif_size: state.gifSize, gif_compression: state.gifCompression });
     if (format === "png") request.time = state.frameTime;
@@ -1094,6 +1102,13 @@
     if ($("export-dialog").open && state.exportFormat === "gif") $("export-audio").textContent = exportDetail("gif");
   });
   $("gif-compression").addEventListener("change", () => savePref("gif_compression", state.gifCompression));
+  // Merge audio into one track: remembered for every clip.
+  $("export-merge").addEventListener("change", () => {
+    state.mergeAudio = $("export-merge").checked; savePref("merge_audio", state.mergeAudio);
+    $("export-audio").textContent = exportDetail(state.exportFormat);
+    $("export-audio").hidden = !$("export-audio").textContent;
+    renderExport();
+  });
 
   // ---------- Preferences ----------
   function savePref(key, value) { nativeCall("save_pref", key, JSON.stringify(value)).catch(() => {}); }
@@ -1116,6 +1131,7 @@
     if (Number.isFinite(prefs.vertical_crop) && prefs.vertical_crop >= 0 && prefs.vertical_crop <= 1) state.crop = prefs.vertical_crop;
     if (["small", "medium", "large"].includes(prefs.gif_size)) state.gifSize = prefs.gif_size;
     if (Number.isInteger(prefs.gif_compression) && prefs.gif_compression >= 0 && prefs.gif_compression <= 4) state.gifCompression = prefs.gif_compression;
+    if (typeof prefs.merge_audio === "boolean") state.mergeAudio = prefs.merge_audio;
     renderScale(); renderPreviewLevel(); applyVolumes();
   }
   // Per-track rows use the names stored in the recording. When the first track is a mix of the
@@ -1596,6 +1612,15 @@
   }
   window.addEventListener("editor:close-request", requestClose);
 
+  // On a non-Latin layout (Russian, Greek...) a key types e.g. "л", so shortcuts read its US key (K) instead.
+  const US_KEYS = { Comma: ",", Period: "." };
+  function shortcutKey(event) {
+    const key = event.key, code = event.code;
+    if (event.altKey || !/^\p{L}$/u.test(key) || /\p{Script=Latin}/u.test(key)) return key;
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    return US_KEYS[code] ?? key;
+  }
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || $("confirm-dialog").open || $("export-dialog").open || !$("menu").hidden) return;
     if (!$("tracks-panel").hidden && $("tracks-panel").contains(event.target)) return;
@@ -1603,7 +1628,7 @@
     const target = event.target;
     const typing = target instanceof HTMLInputElement && target.type !== "checkbox";
     if (typing && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) return;
-    const key = event.key, ctrl = event.ctrlKey || event.metaKey;
+    const key = shortcutKey(event), ctrl = event.ctrlKey || event.metaKey;
     let handled = true;
     if (ctrl && key.toLowerCase() === "z") event.shiftKey ? redo() : undo();
     else if (ctrl && key.toLowerCase() === "y") redo();

@@ -385,15 +385,19 @@ struct AudioPlan {
     std::vector<int> tracks;  // recorded track numbers, in order
     bool mix = false;
     std::vector<double> gains;  // volume of each track, 0 to 1, in the order of `tracks`; empty means all at 1
+    // "Merge audio into one track": the file carries only the mix of `tracks`, no separate tracks.
+    bool merged = false;
     double gain(size_t i) const { return i < gains.size() ? gains[i] : 1.0; }
-    int streams() const { return static_cast<int>(tracks.size()) + (mix ? 1 : 0); }
+    int streams() const { return merged ? (tracks.empty() ? 0 : 1) : static_cast<int>(tracks.size()) + (mix ? 1 : 0); }
 };
 // MP4 stores a track's name from its "title" tag; the recorded names are re-applied to the new audio tracks.
 std::wstring track_titles(const Json& info, const AudioPlan& plan) {
     std::vector<std::string> titles;
-    if (plan.mix) titles.emplace_back("Mix");
+    // A merged export of two or more tracks holds only the mix.
+    const bool mix_only = plan.merged && plan.tracks.size() >= 2;
+    if (plan.mix || mix_only) titles.emplace_back("Mix");
     const auto names = info.value("audio_names", Json::array());
-    for (const int t : plan.tracks) titles.push_back(t < static_cast<int>(names.size()) && names[t].is_string() ? names[t].get<std::string>() : std::string{});
+    if (!mix_only) for (const int t : plan.tracks) titles.push_back(t < static_cast<int>(names.size()) && names[t].is_string() ? names[t].get<std::string>() : std::string{});
     std::wstring result;
     for (size_t i = 0; i < titles.size(); ++i) {
         auto name = titles[i];
@@ -414,6 +418,13 @@ std::vector<std::string> audio_outputs(const AudioPlan& plan, std::string& graph
         if (std::abs(plan.gain(i) - 1.0) < 0.0005) { sources.push_back(std::format("o{}", t)); continue; }
         graph += std::format(";[o{0}]volume={1:.4f}[g{0}]", t, plan.gain(i));
         sources.push_back(std::format("g{}", t));
+    }
+    if (plan.merged) {
+        if (sources.size() < 2) return sources;
+        std::string inputs;
+        for (const auto& label : sources) inputs += "[" + label + "]";
+        graph += std::format(";{}amix=inputs={}:duration=longest:normalize=0[mix]", inputs, sources.size());
+        return {"mix"};
     }
     if (!plan.mix) return sources;
     std::string inputs;
@@ -637,6 +648,7 @@ struct EditorHost::Impl {
         else if (key == "vertical_crop") valid = number(0, 1);
         else if (key == "gif_size") valid = value.is_string() && (value == "small" || value == "medium" || value == "large");
         else if (key == "gif_compression") valid = value.is_number_integer() && number(0, 4);
+        else if (key == "merge_audio") valid = value.is_boolean();
         else return std::unexpected("Unknown editor preference.");
         if (!valid) return std::unexpected("That preference value isn't supported.");
         store_preference(key.c_str(), value);
@@ -1221,6 +1233,9 @@ struct EditorHost::Impl::Session {
                 heard = {chosen, chosen.size() >= 2, gains};
             }
             const bool sound_only = format == "mp3" || format == "wav";
+            // Merge audio into one track: a video carries the tracks you hear, at their volumes, mixed into one track.
+            const bool merge_audio = video && request.value("merge_audio", false);
+            if (merge_audio) audio = {heard.tracks, false, heard.gains, true};
             if (sound_only) {
                 if (!recorded) return std::unexpected("This clip has no sound to export.");
                 if (heard.tracks.empty()) return std::unexpected("No audio track is ticked. Open Audio tracks and tick the sound you want.");
@@ -1268,7 +1283,7 @@ struct EditorHost::Impl::Session {
             const auto extra = framing.vertical ? std::format(" framing={} crop={:.3f}", framing.fit ? "fit" : "fill", framing.crop)
                 : format == "gif" ? std::format(" gif_size={} gif_compression={}", gif_size, compression) : format == "png" ? std::format(" time={:.3f}", frame_time) : std::string{};
             log_info("Export started: format={} source={} sections={} seconds={:.2f} quality={} size_limit_mb={} audio_streams={}{}{} original_video={}{}", format, quoted_value(path_string(source)), segments.size(), total, quality, limit,
-                     logged.streams(), logged.mix ? " (mix)" : "", volumes_text.empty() ? "" : " track_volumes=" + volumes_text, original, extra);
+                     logged.streams(), logged.merged ? " (merged)" : logged.mix ? " (mix)" : "", volumes_text.empty() ? "" : " track_volumes=" + volumes_text, original, extra);
             const AudioPlan sound = sound_only ? heard : audio;
             exporter = std::thread([this, tool, info, segments, total, quality, limit, sound, original, format, framing, gif_size, compression, frame_time] {
                 run_export(tool, info, segments, total, quality, limit, sound, original, format, framing, gif_size, compression, frame_time);

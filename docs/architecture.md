@@ -745,6 +745,7 @@ The data folder is `%LOCALAPPDATA%\OBSReplay`, or `OBSREPLAY_DATA_DIR`.
 | `vertical_crop` | 0 to 1. Where the Fill window sits: 0 left edge, 1 right edge. |
 | `gif_size` | `small`, `medium`, `large`. The last GIF size. |
 | `gif_compression` | 0 to 4. The last GIF compression. |
+| `merge_audio` | bool. **Merge audio into one track** in the export dialog. |
 
 ### Export
 
@@ -830,6 +831,7 @@ A size limit replaces the quality choice until the user moves the slider again. 
 - Volumes are remembered between clips (`track_volumes`), so the export dialog states the sound when it differs from the recording: "Sound: Desktop 100%, Microphone 10%".
 - Two or more ticked, but not all: the first track is a mix of the ticked tracks (`amix`, `normalize=0`, titled "Mix"), followed by each ticked track with its name. Most players play only the first track, so it carries exactly the choice.
 - One ticked: that track alone. None ticked: no audio, and the result line says "No sound".
+- **Merge audio into one track** (export dialog, video exports, shown when two or more tracks are listed; remembered as `merge_audio`): the file carries one track only, the mix of the ticked tracks at their volumes (`amix`, `normalize=0`, titled "Mix"). OBS's own Mix is not added in, so nothing plays twice. The request carries `merge_audio: true` with the ticked tracks.
 - The choice applies to the smart cut, the re-encode and the size limit, and the size budget counts only exported streams.
 - An unticked track is silent in preview. A track choice, or a volume moved in this window, counts as an unexported edit.
 

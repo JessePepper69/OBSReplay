@@ -2346,7 +2346,7 @@
   $("clips-search-clear").addEventListener("click", () => { $("clips-search").value = ""; setClipSearch(""); $("clips-search").focus(); });
   // Ctrl+F on the Clips page goes to its search field.
   document.addEventListener("keydown", event => {
-    if (!(event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") || state.tab !== "clips" || document.querySelector("dialog[open]") || $("clips-toolbar").hidden) return;
+    if (!(event.ctrlKey && !event.altKey && !event.shiftKey && (event.key.toLowerCase() === "f" || (event.code === "KeyF" && /^\p{L}$/u.test(event.key) && !/\p{Script=Latin}/u.test(event.key)))) || state.tab !== "clips" || document.querySelector("dialog[open]") || $("clips-toolbar").hidden) return;
     event.preventDefault(); $("clips-search").focus(); $("clips-search").select();
   });
   $("all-clips").addEventListener("click", () => { showClipTab("clips", clipTabs.latest); showTab("clips"); });

@@ -492,9 +492,18 @@
   for (const element of dialog.querySelectorAll(".viewer-transport button, #viewer-volume"))
     element.addEventListener("pointerup", () => setTimeout(() => { if (document.activeElement === element) timeline.focus({ preventScroll: true, focusVisible: false }); }, 0));
 
+  // On a non-Latin layout (Russian, Greek...) a key types e.g. "л", so shortcuts read its US key (K) instead.
+  const US_KEYS = { Comma: ",", Period: "." };
+  function shortcutKey(event) {
+    const key = event.key, code = event.code;
+    if (event.altKey || !/^\p{L}$/u.test(key) || /\p{Script=Latin}/u.test(key)) return key;
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    return US_KEYS[code] ?? key;
+  }
   dialog.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !state.session) return;
-    const target = event.target, key = event.key;
+    const target = event.target, key = shortcutKey(event);
     if (target instanceof HTMLInputElement && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(key)) return;
     if (target instanceof HTMLButtonElement && (key === " " || key === "Enter")) return;  // a focused button keeps its own activation
     let handled = true;
